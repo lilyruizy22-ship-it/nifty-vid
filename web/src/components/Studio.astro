@@ -45,6 +45,23 @@
       </div>
 
       <div>
+        <label for="app-key" class="block text-sm font-medium text-slate-300 mb-2">
+          Studio access key
+        </label>
+        <input
+          id="app-key"
+          type="password"
+          autocomplete="off"
+          data-app-key
+          class="w-full rounded-md bg-ink-800 border border-ink-700 text-slate-100 placeholder-slate-500 px-4 py-3 outline-none transition focus:border-mint focus:ring-2 focus:ring-mint/30"
+          placeholder="Enter the APP_ACCESS_KEY you set in GitHub Secrets"
+        />
+        <p class="mt-1 text-xs text-slate-500">
+          This key prevents other people from using your GPU quota. It is sent only to your Worker.
+        </p>
+      </div>
+
+      <div>
         <label for="prompt" class="block text-sm font-medium text-slate-300 mb-2">
           2. Prompt
         </label>
