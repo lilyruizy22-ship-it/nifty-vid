@@ -37,6 +37,7 @@ export interface Env {
   readonly HF_SPACE_BASE: string;
   readonly HF_FN_NAME: string;
   readonly HF_TOKEN?: string;
+  readonly APP_ACCESS_KEY?: string;
 }
 
 // Default negative prompt lifted from the upstream Space's app.py. Keeping it
@@ -68,6 +69,12 @@ export default {
     }
 
     if (req.method === "POST" && url.pathname === "/generate") {
+      if (!env.APP_ACCESS_KEY) {
+        return withCors(jsonResponse({ error: "Generation is not configured yet. Set the APP_ACCESS_KEY Worker secret." }, 503), origin, env);
+      }
+      if (req.headers.get("Authorization") !== `Bearer ${env.APP_ACCESS_KEY}`) {
+        return withCors(jsonResponse({ error: "Invalid studio access key." }, 401), origin, env);
+      }
       try {
         const result = await handleGenerate(req, env);
         return withCors(result, origin, env);
@@ -296,7 +303,7 @@ function withCors(res: Response, origin: string, env: Env): Response {
     headers.set("Vary", "Origin");
   }
   headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  headers.set("Access-Control-Allow-Headers", "Content-Type");
+  headers.set("Access-Control-Allow-Headers", "Content-Type, Authorization");
   headers.set("Access-Control-Max-Age", "86400");
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
