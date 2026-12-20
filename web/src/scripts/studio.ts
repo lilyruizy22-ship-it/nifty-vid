@@ -21,7 +21,7 @@
 
 // Type-safe handle on the Worker URL injected at build time via import.meta.env.
 // Falls back to localhost so `pnpm dev` works without a .env file.
-const WORKER_URL = import.meta.env.PUBLIC_WORKER_URL || "http://localhost:8787";
+const WORKER_URL = import.meta.env.PUBLIC_WORKER_URL || (import.meta.env.DEV ? "http://localhost:8787" : "");
 
 // ---------- DOM lookup helpers ----------
 
@@ -97,7 +97,12 @@ function acceptFile(file: File) {
   reader.readAsDataURL(file);
 
   refreshGenerateButton();
-  setStatus("Ready. Write a prompt and click generate.");
+  setStatus(
+    WORKER_URL
+      ? "Ready. Write a prompt and click generate."
+      : "Image loaded, but the video backend is not deployed yet.",
+    WORKER_URL ? "info" : "error",
+  );
 }
 
 // Click-to-browse (handled by the <input> being inside the <label>) just needs
@@ -148,7 +153,7 @@ promptEl.addEventListener("input", refreshGenerateButton);
 // ---------- UI state helpers ----------
 
 function refreshGenerateButton() {
-  const ready = !!state.file && promptEl.value.trim().length > 0 && !state.busy;
+  const ready = !!state.file && promptEl.value.trim().length > 0 && !!WORKER_URL && !state.busy;
   generateBtn.disabled = !ready;
 }
 
@@ -179,6 +184,10 @@ function showResultState(s: "empty" | "loading" | "ready") {
 
 generateBtn.addEventListener("click", async () => {
   if (!state.file) return;
+  if (!WORKER_URL) {
+    setStatus("Backend is not connected. Deploy the Cloudflare Worker and set PUBLIC_WORKER_URL.", "error");
+    return;
+  }
 
   setBusy(true);
   showResultState("loading");
@@ -365,7 +374,7 @@ function extractVideoUrl(fileData: unknown): string | null {
   }
   if (typeof fileData === "object") {
     const f = fileData as { url?: string; path?: string };
-    if (f.url) return f.url;
+    if (f.url) return new URL(f.url, HF_SPACE_BASE).toString();
     if (f.path) return `${HF_SPACE_BASE}/gradio_api/file=${f.path}`;
   }
   return null;
@@ -419,3 +428,6 @@ function addToHistory(url: string) {
 // Initial UI state
 showResultState("empty");
 refreshGenerateButton();
+if (!WORKER_URL) {
+  setStatus("Backend not connected yet. The page is online, but video generation needs the Cloudflare Worker URL.", "error");
+}
