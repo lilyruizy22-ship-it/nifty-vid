@@ -68,6 +68,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          APP_ACCESS_KEY: ${{ secrets.APP_ACCESS_KEY }}
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
@@ -75,6 +76,12 @@ jobs:
             echo "Cloudflare credentials are missing. Typecheck passed; Worker deploy skipped."
             exit 0
           fi
+
+          if [ -z "$APP_ACCESS_KEY" ]; then
+            echo "::error::Add APP_ACCESS_KEY to GitHub Actions secrets before deploying."
+            exit 1
+          fi
+          printf '%s' "$APP_ACCESS_KEY" | pnpm wrangler secret put APP_ACCESS_KEY
 
           if [ -n "$HF_TOKEN" ]; then
             printf '%s' "$HF_TOKEN" | pnpm wrangler secret put HF_TOKEN
