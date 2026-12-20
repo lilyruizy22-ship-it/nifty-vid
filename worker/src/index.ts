@@ -36,6 +36,7 @@ export interface Env {
   readonly ALLOWED_ORIGINS: string;
   readonly HF_SPACE_BASE: string;
   readonly HF_FN_NAME: string;
+  readonly HF_TOKEN?: string;
 }
 
 // Default negative prompt lifted from the upstream Space's app.py. Keeping it
@@ -129,7 +130,7 @@ async function handleGenerate(req: Request, env: Env): Promise<Response> {
   // straight to the browser.
   const upstream = await fetch(
     `${env.HF_SPACE_BASE}/gradio_api/call/${env.HF_FN_NAME}/${eventId}`,
-    { method: "GET", headers: { Accept: "text/event-stream" } },
+    { method: "GET", headers: { Accept: "text/event-stream", ...authHeaders(env) } },
   );
   if (!upstream.ok || !upstream.body) {
     throw new Error(`Could not open result stream (${upstream.status}).`);
@@ -162,6 +163,7 @@ async function uploadImageToSpace(file: File, env: Env): Promise<string> {
 
   const res = await fetch(`${env.HF_SPACE_BASE}/gradio_api/upload`, {
     method: "POST",
+    headers: authHeaders(env),
     body: fd,
   });
   if (!res.ok) {
@@ -228,7 +230,7 @@ async function submitJob(
 
   const res = await fetch(`${env.HF_SPACE_BASE}/gradio_api/call/${env.HF_FN_NAME}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...authHeaders(env) },
     body: JSON.stringify({ data }),
   });
   if (!res.ok) {
@@ -247,6 +249,13 @@ async function submitJob(
 // finds the "complete" payload itself.
 
 // ---------- Generic helpers ----------
+
+// Optional Hugging Face token is stored as a Cloudflare Worker secret.
+// It is only sent from the Worker to Hugging Face, never exposed to the browser.
+function authHeaders(env: Env): Record<string, string> {
+  return env.HF_TOKEN ? { Authorization: `Bearer ${env.HF_TOKEN}` } : {};
+}
+
 
 function clampInt(n: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, Math.round(n)));
