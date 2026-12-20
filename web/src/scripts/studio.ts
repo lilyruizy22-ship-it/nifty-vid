@@ -39,6 +39,7 @@ const fileInput    = $<HTMLInputElement>("[data-file-input]");
 const dropEmpty    = $<HTMLDivElement>("[data-dropzone-empty]");
 const dropPreview  = $<HTMLImageElement>("[data-dropzone-preview]");
 const promptEl     = $<HTMLTextAreaElement>("[data-prompt]");
+const appKeyEl     = $<HTMLInputElement>("[data-app-key]");
 const durationEl   = $<HTMLInputElement>("[data-duration]");
 const durationVal  = $<HTMLSpanElement>("[data-duration-value]");
 const stepsEl      = $<HTMLInputElement>("[data-steps]");
@@ -149,11 +150,12 @@ bindRange(durationEl, durationVal, "s");
 bindRange(stepsEl, stepsVal);
 
 promptEl.addEventListener("input", refreshGenerateButton);
+appKeyEl.addEventListener("input", refreshGenerateButton);
 
 // ---------- UI state helpers ----------
 
 function refreshGenerateButton() {
-  const ready = !!state.file && promptEl.value.trim().length > 0 && !!WORKER_URL && !state.busy;
+  const ready = !!state.file && promptEl.value.trim().length > 0 && !!appKeyEl.value.trim() && !!WORKER_URL && !state.busy;
   generateBtn.disabled = !ready;
 }
 
@@ -184,6 +186,10 @@ function showResultState(s: "empty" | "loading" | "ready") {
 
 generateBtn.addEventListener("click", async () => {
   if (!state.file) return;
+  if (!appKeyEl.value.trim()) {
+    setStatus("Enter your studio access key first.", "error");
+    return;
+  }
   if (!WORKER_URL) {
     setStatus("Backend is not connected. Deploy the Cloudflare Worker and set PUBLIC_WORKER_URL.", "error");
     return;
@@ -217,6 +223,7 @@ generateBtn.addEventListener("click", async () => {
     // the upstream Gradio SSE through to us. We consume events as they arrive.
     const res = await fetch(`${WORKER_URL}/generate`, {
       method: "POST",
+      headers: { Authorization: `Bearer ${appKeyEl.value.trim()}` },
       body: form,
     });
     if (!res.ok || !res.body) {
