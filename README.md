@@ -102,7 +102,8 @@ The site URL for this repository is `https://lilyruizy22-ship-it.github.io/nifty
 3. In GitHub, open **Settings → Secrets and variables → Actions → Secrets** and add:
    - `CLOUDFLARE_API_TOKEN`
    - `CLOUDFLARE_ACCOUNT_ID`
-4. Push a change under `worker/` or manually run the **Worker typecheck** workflow. If both secrets exist, its deploy job publishes the Worker.
+   - `HF_TOKEN` (optional Hugging Face read token; the Worker stores it as a secret and sends it only to Hugging Face)
+4. Push a change under `worker/` or manually run the **Worker typecheck** workflow. If the Cloudflare secrets exist, its deploy job publishes the Worker.
 5. Copy the deployed URL (normally `https://nifty-vid.<your-subdomain>.workers.dev`) into **Settings → Secrets and variables → Actions → Variables** as `PUBLIC_WORKER_URL`.
 6. Re-run the **Deploy site to Pages** workflow so the frontend is built with the Worker URL.
 
@@ -117,7 +118,7 @@ pnpm wrangler deploy
 
 ### Free inference
 
-The Worker currently calls the public Wan 2.2 Space configured in `worker/wrangler.toml`. The Space was showing **Running on ZeroGPU** when checked. Free shared capacity can queue, change, or become unavailable. Generation quotas are controlled by Hugging Face, not by this website.
+The Worker currently calls the public Wan 2.2 Space configured in `worker/wrangler.toml`. The Space was showing **Running on ZeroGPU** when checked. Free shared capacity can queue, change, or become unavailable. Hugging Face currently documents 2 minutes of daily ZeroGPU use for unauthenticated users and 5 minutes for authenticated free accounts; providing the optional `HF_TOKEN` uses your own free-account quota. Quotas reset 24 hours after first GPU use. See the [current ZeroGPU quota documentation](https://huggingface.co/docs/hub/spaces-zerogpu).
 
 ## Image handling
 
