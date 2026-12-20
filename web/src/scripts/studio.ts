@@ -5,9 +5,9 @@
  * No Cloudflare Worker, app access key, or user token is required.
  */
 
-const HF_SPACE_ID = "cbensimon/wan2-2-fp8da-aoti-preview2";
+const HF_SPACE_ID = "zerogpu-aoti/wan2-2-fp8da-aoti-faster";
 const GRADIO_CLIENT_CDN =
-  "https://cdn.jsdelivr.net/npm/@gradio/client@2.9.0/dist/index.min.js";
+  "https://cdn.jsdelivr.net/npm/@gradio/client/dist/index.min.js";
 
 const DEFAULT_NEGATIVE_PROMPT =
   "色调艳丽, 过曝, 静态, 细节模糊不清, 字幕, 风格, 作品, 画作, 画面, 静止, 整体发灰, " +
@@ -20,14 +20,15 @@ type GradioApp = {
   predict(endpoint: string, payload: unknown[]): Promise<GradioResult>;
 };
 type GradioClientModule = {
-  Client: { connect(space: string): Promise<GradioApp> };
+  Client: { connect(space: string, options?: { token?: string }): Promise<GradioApp> };
   handle_file(file: File): unknown;
 };
 
 let gradioModulePromise: Promise<GradioClientModule> | null = null;
 let gradioAppPromise: Promise<GradioApp> | null = null;
+let connectedToken = "";
 
-async function getGradioApp(): Promise<{
+async function getGradioApp(token: string): Promise<{
   app: GradioApp;
   handleFile: (file: File) => unknown;
 }> {
@@ -44,9 +45,14 @@ async function getGradioApp(): Promise<{
   }
 
   const gradio = await gradioModulePromise;
-  if (!gradioAppPromise) {
-    gradioAppPromise = gradio.Client.connect(HF_SPACE_ID).catch((error) => {
+  if (!gradioAppPromise || connectedToken !== token) {
+    connectedToken = token;
+    gradioAppPromise = gradio.Client.connect(
+      HF_SPACE_ID,
+      token ? { token } : {},
+    ).catch((error) => {
       gradioAppPromise = null;
+      connectedToken = "";
       throw new Error(
         "Could not connect to the public GPU Space. It may be sleeping or temporarily unavailable.",
         { cause: error },
@@ -70,6 +76,7 @@ const fileInput = $<HTMLInputElement>("[data-file-input]");
 const dropEmpty = $<HTMLDivElement>("[data-dropzone-empty]");
 const dropPreview = $<HTMLImageElement>("[data-dropzone-preview]");
 const promptEl = $<HTMLTextAreaElement>("[data-prompt]");
+const hfTokenEl = $<HTMLInputElement>("[data-hf-token]");
 const durationEl = $<HTMLInputElement>("[data-duration]");
 const durationVal = $<HTMLSpanElement>("[data-duration-value]");
 const stepsEl = $<HTMLInputElement>("[data-steps]");
@@ -188,23 +195,16 @@ generateBtn.addEventListener("click", async () => {
   const stopMessages = startLoadingMessages();
 
   try {
-    const { app, handleFile } = await getGradioApp();
+    const { app, handleFile } = await getGradioApp(hfTokenEl.value.trim());
     const result = await app.predict("/generate_video", [
       handleFile(state.file),
-      null,
       promptEl.value.trim(),
-      clampInt(Number(stepsEl.value), 1, 12),
+      clampInt(Number(stepsEl.value), 4, 8),
       DEFAULT_NEGATIVE_PROMPT,
-      clampFloat(Number(durationEl.value), 0.5, 4.5),
+      clampFloat(Number(durationEl.value), 0.5, 4.9),
       1,
       1,
       42,
-      true,
-      6,
-      "UniPCMultistep",
-      3.0,
-      16,
-      false,
       true,
     ]);
 
@@ -233,7 +233,7 @@ function startLoadingMessages(): () => void {
   const messages = [
     "Uploading image to Hugging Face...",
     "Waiting for a free GPU slot...",
-    "Loading Wan 2.2...",
+    "Loading fast Wan 2.2 14B weights...",
     "Generating video frames...",
     "Encoding the MP4...",
     "The shared GPU can take a few minutes...",
