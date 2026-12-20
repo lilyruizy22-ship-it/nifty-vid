@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 const isProd = process.env.NODE_ENV === "production";
 
 export default defineConfig({
-  site: "https://igorcsis.github.io",
+  site: "https://lilyruizy22-ship-it.github.io",
   base: isProd ? "/nifty-vid" : "/",
   integrations: [tailwind({
     // We use Tailwind's @tailwind directives inside our own CSS file rather than
