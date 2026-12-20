@@ -29,7 +29,7 @@ The site itself is static and hosted on GitHub Pages, so there's nothing to inst
 - In-session history strip with hover-to-preview
 - Dark mode interface tuned for long sessions
 - Download generated videos as MP4
-- Zero tracking, no signup, no API keys to manage
+- No app account; a private access key protects your personal Worker
 - Friendly error messages that surface what the upstream actually said, rather than a generic failure
 
 ## Tech stack
@@ -105,8 +105,9 @@ This repository is a fork, and GitHub disables workflows on forks until the owne
 4. In GitHub, open **Settings → Secrets and variables → Actions → Secrets** and add:
    - `CLOUDFLARE_API_TOKEN` — the token from step 2.
    - `CLOUDFLARE_ACCOUNT_ID` — the Account ID from step 3.
+   - `APP_ACCESS_KEY` — choose a long random password. Enter the same value in the studio's access-key field. Never commit it to the repository.
    - `HF_TOKEN` — optional Hugging Face read token; the Worker stores it as a secret and sends it only to Hugging Face.
-5. Open **Actions → Worker typecheck and deploy → Run workflow** on branch `main`. The workflow checks the Worker, deploys it, saves `PUBLIC_WORKER_URL` as a repository variable, and triggers a new Pages build automatically.
+5. Open **Actions → Worker typecheck and deploy → Run workflow** on branch `main`. The workflow checks the Worker, stores the keys as Worker secrets, deploys it, saves `PUBLIC_WORKER_URL` as a repository variable, and triggers a new Pages build automatically.
 
 For a manual Worker deploy, run:
 
@@ -117,19 +118,9 @@ pnpm wrangler login
 pnpm wrangler deploy
 ```
 
-
-For a manual deploy, run:
-
-```powershell
-cd worker
-pnpm install
-pnpm wrangler login
-pnpm wrangler deploy
-```
-
 ### Free inference
 
-The Worker currently calls the public Wan 2.2 Space configured in `worker/wrangler.toml`. The Space was showing **Running on ZeroGPU** when checked. Free shared capacity can queue, change, or become unavailable. Hugging Face currently documents 2 minutes of daily ZeroGPU use for unauthenticated users and 5 minutes for authenticated free accounts; providing the optional `HF_TOKEN` uses your own free-account quota. Quotas reset 24 hours after first GPU use. See the [current ZeroGPU quota documentation](https://huggingface.co/docs/hub/spaces-zerogpu).
+The Worker currently calls the public Wan 2.2 Space configured in `worker/wrangler.toml`. The Space was showing **Running on ZeroGPU** when checked. Free shared capacity can queue, change, or become unavailable. Hugging Face documents 2 minutes of daily ZeroGPU use for unauthenticated users and 5 minutes for authenticated free accounts; this Space requests the `xlarge` GPU size, which consumes quota at 2× the default rate. Providing the optional `HF_TOKEN` uses your own free-account quota. Quotas reset 24 hours after first GPU use. See the [current ZeroGPU quota documentation](https://huggingface.co/docs/hub/spaces-zerogpu).
 
 ## Image handling
 
@@ -137,6 +128,8 @@ The default backend sends each source image to a third-party shared Hugging Face
 
 ## Limitations
 
+- This is image-to-video: it animates the image you upload. It does not include a separate image-editing or clothing-removal stage, so prompting a clothed photo to become nude is not a reliable way to create a nude source image. To animate a nude look, the source image already needs to show the intended look.
+- The upstream source implements Wan 2.2 14B image-to-video and contains no dedicated nude-image generation feature. It may alter details or fail on complex prompts; likeness preservation is not guaranteed.
 - Duration caps at 4.5 seconds at ~720p, in the slider and again in the Worker. The free upstream Space hits its wall-clock limit around 5 seconds and returns nothing, so the cap sits just under it, and it is enforced at the public endpoint rather than only in the page. Long shots and complex multi-character scenes are out of scope.
 - The free HF Space is shared, so first calls cold-start (60 to 120 seconds) and peak hours queue up.
 - The upstream Space could change or disappear. If it does, the Worker's `HF_SPACE_BASE` env var is the only line to update.
