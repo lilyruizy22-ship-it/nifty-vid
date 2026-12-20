@@ -12,7 +12,7 @@
 
 <section class="mx-auto max-w-6xl px-6 pb-24" id="studio">
   <aside class="mb-8 rounded-lg border border-amber-500/30 bg-amber-500/5 px-4 py-3 text-sm text-amber-100" role="note">
-    <strong>Upload notice:</strong> images are sent to a shared public Hugging Face Space for generation. Only upload images of yourself or people who have explicitly consented. The Space operator may process or retain uploaded files under their own service settings.
+    <strong>Upload notice:</strong> images are sent directly to a shared public Hugging Face GPU Space for generation. The Space operator may process or retain uploads under its service settings. Only upload images of yourself or people who have explicitly consented.
   </aside>
   <div class="grid lg:grid-cols-2 gap-8">
     <!-- LEFT COLUMN: inputs -->
@@ -42,23 +42,6 @@
           <!-- Preview shown after upload. Hidden until JS swaps it in. -->
           <img data-dropzone-preview class="hidden max-h-[280px] rounded-lg object-contain" alt="" />
         </label>
-      </div>
-
-      <div>
-        <label for="app-key" class="block text-sm font-medium text-slate-300 mb-2">
-          Studio access key
-        </label>
-        <input
-          id="app-key"
-          type="password"
-          autocomplete="off"
-          data-app-key
-          class="w-full rounded-md bg-ink-800 border border-ink-700 text-slate-100 placeholder-slate-500 px-4 py-3 outline-none transition focus:border-mint focus:ring-2 focus:ring-mint/30"
-          placeholder="Enter the APP_ACCESS_KEY you set in GitHub Secrets"
-        />
-        <p class="mt-1 text-xs text-slate-500">
-          This key prevents other people from using your GPU quota. It is sent only to your Worker.
-        </p>
       </div>
 
       <div>
