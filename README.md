@@ -87,25 +87,36 @@ Open http://localhost:4321 and try a generation. The frontend reads `PUBLIC_WORK
 
 ## Deploy
 
+### Enable GitHub Actions first
+
+This repository is a fork, and GitHub disables workflows on forks until the owner explicitly enables them. Open the repository's **Actions** tab and choose **I understand my workflows, go ahead and enable them**. GitHub documents this fork-specific behavior [here](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflows-in-forked-repositories).
+
 ### GitHub Pages
 
-1. Open this repository's **Settings → Pages**.
+1. Open **Settings → Pages**.
 2. Set **Build and deployment → Source** to **GitHub Actions**.
-3. The existing Pages workflow builds `web/` and publishes on each push to `main`.
-
-The site URL for this repository is `https://lilyruizy22-ship-it.github.io/nifty-vid/`.
+3. The Pages workflow builds `web/` and publishes to `https://lilyruizy22-ship-it.github.io/nifty-vid/`.
 
 ### Cloudflare Worker
 
-1. Create a Cloudflare account and enable the `workers.dev` subdomain.
-2. Create a Cloudflare API token with Workers edit permission, and copy your Cloudflare account ID.
-3. In GitHub, open **Settings → Secrets and variables → Actions → Secrets** and add:
-   - `CLOUDFLARE_API_TOKEN`
-   - `CLOUDFLARE_ACCOUNT_ID`
-   - `HF_TOKEN` (optional Hugging Face read token; the Worker stores it as a secret and sends it only to Hugging Face)
-4. Push a change under `worker/` or manually run the **Worker typecheck** workflow. If the Cloudflare secrets exist, its deploy job publishes the Worker.
-5. Copy the deployed URL (normally `https://nifty-vid.<your-subdomain>.workers.dev`) into **Settings → Secrets and variables → Actions → Variables** as `PUBLIC_WORKER_URL`.
-6. Re-run the **Deploy site to Pages** workflow so the frontend is built with the Worker URL.
+1. In Cloudflare, open **Workers & Pages** and create a basic Worker named `nifty-vid` once (for example, deploy the Hello World starter). This lets the deployment token be scoped to that Worker.
+2. Create an API token with the **Workers Editor** role scoped to the `nifty-vid` Worker. Cloudflare documents the role and Wrangler permissions [here](https://developers.cloudflare.com/workers/authorization/workers/).
+3. Copy the **Account ID** from **Workers & Pages → Account Details**; Cloudflare's instructions are [here](https://developers.cloudflare.com/fundamentals/account/find-account-and-zone-ids/).
+4. In GitHub, open **Settings → Secrets and variables → Actions → Secrets** and add:
+   - `CLOUDFLARE_API_TOKEN` — the token from step 2.
+   - `CLOUDFLARE_ACCOUNT_ID` — the Account ID from step 3.
+   - `HF_TOKEN` — optional Hugging Face read token; the Worker stores it as a secret and sends it only to Hugging Face.
+5. Open **Actions → Worker typecheck and deploy → Run workflow** on branch `main`. The workflow checks the Worker, deploys it, saves `PUBLIC_WORKER_URL` as a repository variable, and triggers a new Pages build automatically.
+
+For a manual Worker deploy, run:
+
+```powershell
+cd worker
+pnpm install
+pnpm wrangler login
+pnpm wrangler deploy
+```
+
 
 For a manual deploy, run:
 
