@@ -1,80 +1,98 @@
 /**
- * studio.ts, client-side wiring for the NiftyVid generator.
+ * NiftyVid browser client.
  *
- * Lifecycle:
- *   1. User drops or picks an image. We preview it and stash the File object.
- *   2. User types a prompt and tweaks duration/steps (optional).
- *   3. User clicks "Generate". We POST the image + prompt to our Worker.
- *   4. Worker uploads the image, submits the job, and streams the upstream
- *      Gradio SSE back to us. We parse events as they arrive.
- *   5. When we see "complete", we pull the video URL out and display it.
- *
- * Why streaming: long generations (5s+ video) push past Cloudflare's per-call
- * limit if the Worker tries to consume the SSE itself. By piping the upstream
- * stream through, the Worker spends ~zero CPU and the browser holds the open
- * connection, which has no comparable wall-clock cap.
- *
- * Why no framework: this is one form with about five interactive elements.
- * A vanilla module is faster to load, easier to read, and forces us to
- * understand each DOM update instead of letting React paper over the details.
+ * Connects directly to the public Hugging Face Gradio Space.
+ * No Cloudflare Worker, app access key, or user token is required.
  */
 
-// Type-safe handle on the Worker URL injected at build time via import.meta.env.
-// Falls back to localhost so `pnpm dev` works without a .env file.
-const WORKER_URL = import.meta.env.PUBLIC_WORKER_URL || (import.meta.env.DEV ? "http://localhost:8787" : "");
+const HF_SPACE_ID = "cbensimon/wan2-2-fp8da-aoti-preview2";
+const GRADIO_CLIENT_CDN =
+  "https://cdn.jsdelivr.net/npm/@gradio/client@2.9.0/dist/index.min.js";
+
+const DEFAULT_NEGATIVE_PROMPT =
+  "色调艳丽, 过曝, 静态, 细节模糊不清, 字幕, 风格, 作品, 画作, 画面, 静止, 整体发灰, " +
+  "最差质量, 低质量, JPEG压缩残留, 丑陋的, 残缺的, 多余的手指, 画得不好的手部, " +
+  "画得不好的脸部, 畸形的, 毁容的, 形态畸形的肢体, 手指融合, 静止不动的画面, " +
+  "杂乱的背景, 三条腿, 背景人很多, 倒着走";
+
+type GradioResult = { data: unknown[] };
+type GradioApp = {
+  predict(endpoint: string, payload: unknown[]): Promise<GradioResult>;
+};
+type GradioClientModule = {
+  Client: { connect(space: string): Promise<GradioApp> };
+  handle_file(file: File): unknown;
+};
+
+let gradioModulePromise: Promise<GradioClientModule> | null = null;
+let gradioAppPromise: Promise<GradioApp> | null = null;
+
+async function getGradioApp(): Promise<{
+  app: GradioApp;
+  handleFile: (file: File) => unknown;
+}> {
+  if (!gradioModulePromise) {
+    gradioModulePromise = import(/* @vite-ignore */ GRADIO_CLIENT_CDN)
+      .then((module) => module as GradioClientModule)
+      .catch((error) => {
+        gradioModulePromise = null;
+        throw new Error(
+          "The Hugging Face browser client could not load. Check your connection and retry.",
+          { cause: error },
+        );
+      });
+  }
+
+  const gradio = await gradioModulePromise;
+  if (!gradioAppPromise) {
+    gradioAppPromise = gradio.Client.connect(HF_SPACE_ID).catch((error) => {
+      gradioAppPromise = null;
+      throw new Error(
+        "Could not connect to the public GPU Space. It may be sleeping or temporarily unavailable.",
+        { cause: error },
+      );
+    });
+  }
+
+  return { app: await gradioAppPromise, handleFile: gradio.handle_file };
+}
 
 // ---------- DOM lookup helpers ----------
 
-// querySelector with non-null assertion, every selector below is in our own
-// HTML, so a missing element is a bug, not a runtime case we need to handle.
-// Throwing early is more helpful than a silent null.
 const $ = <T extends Element>(sel: string, root: ParentNode = document): T => {
   const el = root.querySelector<T>(sel);
   if (!el) throw new Error(`Missing element: ${sel}`);
   return el;
 };
 
-const dropzone     = $<HTMLLabelElement>("[data-dropzone]");
-const fileInput    = $<HTMLInputElement>("[data-file-input]");
-const dropEmpty    = $<HTMLDivElement>("[data-dropzone-empty]");
-const dropPreview  = $<HTMLImageElement>("[data-dropzone-preview]");
-const promptEl     = $<HTMLTextAreaElement>("[data-prompt]");
-const appKeyEl     = $<HTMLInputElement>("[data-app-key]");
-const durationEl   = $<HTMLInputElement>("[data-duration]");
-const durationVal  = $<HTMLSpanElement>("[data-duration-value]");
-const stepsEl      = $<HTMLInputElement>("[data-steps]");
-const stepsVal     = $<HTMLSpanElement>("[data-steps-value]");
-const generateBtn  = $<HTMLButtonElement>("[data-generate]");
-const buttonLabel  = $<HTMLSpanElement>("[data-button-label]");
-const spinnerEl    = $<HTMLSpanElement>("[data-spinner]");
-const statusEl     = $<HTMLParagraphElement>("[data-status]");
-const resultEmpty  = $<HTMLDivElement>("[data-result-empty]");
-const resultLoad   = $<HTMLDivElement>("[data-result-loading]");
-const loadingMsg   = $<HTMLParagraphElement>("[data-loading-message]");
-const resultVideo  = $<HTMLVideoElement>("[data-result-video]");
+const dropzone = $<HTMLLabelElement>("[data-dropzone]");
+const fileInput = $<HTMLInputElement>("[data-file-input]");
+const dropEmpty = $<HTMLDivElement>("[data-dropzone-empty]");
+const dropPreview = $<HTMLImageElement>("[data-dropzone-preview]");
+const promptEl = $<HTMLTextAreaElement>("[data-prompt]");
+const durationEl = $<HTMLInputElement>("[data-duration]");
+const durationVal = $<HTMLSpanElement>("[data-duration-value]");
+const stepsEl = $<HTMLInputElement>("[data-steps]");
+const stepsVal = $<HTMLSpanElement>("[data-steps-value]");
+const generateBtn = $<HTMLButtonElement>("[data-generate]");
+const buttonLabel = $<HTMLSpanElement>("[data-button-label]");
+const spinnerEl = $<HTMLSpanElement>("[data-spinner]");
+const statusEl = $<HTMLParagraphElement>("[data-status]");
+const resultEmpty = $<HTMLDivElement>("[data-result-empty]");
+const resultLoad = $<HTMLDivElement>("[data-result-loading]");
+const loadingMsg = $<HTMLParagraphElement>("[data-loading-message]");
+const resultVideo = $<HTMLVideoElement>("[data-result-video]");
 const downloadLink = $<HTMLAnchorElement>("[data-download]");
-const historyWrap  = $<HTMLDivElement>("[data-history-wrap]");
-const historyList  = $<HTMLUListElement>("[data-history]");
+const historyWrap = $<HTMLDivElement>("[data-history-wrap]");
+const historyList = $<HTMLUListElement>("[data-history]");
 
-// ---------- Local state ----------
-
-// Kept in a tiny mutable object so handlers can read/write it without
-// chasing globals. For one screen this is fine, a state machine would
-// be overkill.
 const state = {
   file: null as File | null,
   busy: false,
 };
 
-// ---------- File handling ----------
-
-/**
- * Accept a File, validate it, and update the preview.
- * Rejecting early with a status message is friendlier than letting a bad
- * file reach the Worker and bouncing back as an opaque error.
- */
 function acceptFile(file: File) {
-  const MAX_BYTES = 8 * 1024 * 1024; // 8 MB. HF Spaces choke on much larger uploads.
+  const MAX_BYTES = 8 * 1024 * 1024;
   if (!file.type.startsWith("image/")) {
     setStatus("That doesn't look like an image. PNG, JPG, or WEBP please.", "error");
     return;
@@ -85,10 +103,6 @@ function acceptFile(file: File) {
   }
 
   state.file = file;
-
-  // Show a preview by reading the file as a data URL.
-  // URL.createObjectURL would be marginally faster, but a data URL means we
-  // don't have to remember to revokeObjectURL later.
   const reader = new FileReader();
   reader.onload = () => {
     dropPreview.src = reader.result as string;
@@ -98,49 +112,34 @@ function acceptFile(file: File) {
   reader.readAsDataURL(file);
 
   refreshGenerateButton();
-  setStatus(
-    WORKER_URL
-      ? "Ready. Write a prompt and click generate."
-      : "Image loaded, but the video backend is not deployed yet.",
-    WORKER_URL ? "info" : "error",
-  );
+  setStatus("Image loaded. Add a motion prompt and generate.", "info");
 }
 
-// Click-to-browse (handled by the <input> being inside the <label>) just needs
-// us to listen to the file input's change event.
 fileInput.addEventListener("change", () => {
-  const f = fileInput.files?.[0];
-  if (f) acceptFile(f);
+  const file = fileInput.files?.[0];
+  if (file) acceptFile(file);
 });
 
-// Drag-and-drop. We prevent the default on dragover so the browser doesn't
-// open the image in a new tab when dropped.
-["dragenter", "dragover"].forEach((evt) =>
-  dropzone.addEventListener(evt, (e) => {
-    e.preventDefault();
+["dragenter", "dragover"].forEach((eventName) =>
+  dropzone.addEventListener(eventName, (event) => {
+    event.preventDefault();
     dropzone.setAttribute("data-active", "true");
   }),
 );
-["dragleave", "drop"].forEach((evt) =>
-  dropzone.addEventListener(evt, () => dropzone.setAttribute("data-active", "false")),
+["dragleave", "drop"].forEach((eventName) =>
+  dropzone.addEventListener(eventName, () => dropzone.setAttribute("data-active", "false")),
 );
-dropzone.addEventListener("drop", (e) => {
-  e.preventDefault();
-  const f = e.dataTransfer?.files?.[0];
-  if (f) acceptFile(f);
+dropzone.addEventListener("drop", (event) => {
+  event.preventDefault();
+  const file = (event as DragEvent).dataTransfer?.files?.[0];
+  if (file) acceptFile(file);
 });
 
-// Paste an image from the clipboard. Nice ergonomic win on Windows where you
-// can hit Shift+Win+S and paste straight in.
-window.addEventListener("paste", (e: ClipboardEvent) => {
-  const f = e.clipboardData?.files?.[0];
-  if (f) acceptFile(f);
+window.addEventListener("paste", (event: ClipboardEvent) => {
+  const file = event.clipboardData?.files?.[0];
+  if (file) acceptFile(file);
 });
 
-// ---------- Slider value display ----------
-
-// Wire the duration/steps sliders to their numeric readouts. Simple input
-// listeners, but defined as a helper so we don't repeat ourselves.
 function bindRange(input: HTMLInputElement, display: HTMLSpanElement, suffix = "") {
   const sync = () => (display.textContent = input.value + suffix);
   input.addEventListener("input", sync);
@@ -150,13 +149,10 @@ bindRange(durationEl, durationVal, "s");
 bindRange(stepsEl, stepsVal);
 
 promptEl.addEventListener("input", refreshGenerateButton);
-appKeyEl.addEventListener("input", refreshGenerateButton);
-
-// ---------- UI state helpers ----------
 
 function refreshGenerateButton() {
-  const ready = !!state.file && promptEl.value.trim().length > 0 && !!appKeyEl.value.trim() && !!WORKER_URL && !state.busy;
-  generateBtn.disabled = !ready;
+  generateBtn.disabled =
+    !state.file || promptEl.value.trim().length === 0 || state.busy;
 }
 
 type StatusTone = "info" | "error" | "success";
@@ -175,76 +171,57 @@ function setBusy(busy: boolean) {
   refreshGenerateButton();
 }
 
-function showResultState(s: "empty" | "loading" | "ready") {
-  resultEmpty.classList.toggle("hidden", s !== "empty");
-  resultLoad.classList.toggle("hidden", s !== "loading");
-  resultVideo.classList.toggle("hidden", s !== "ready");
-  downloadLink.classList.toggle("hidden", s !== "ready");
+function showResultState(value: "empty" | "loading" | "ready") {
+  resultEmpty.classList.toggle("hidden", value !== "empty");
+  resultLoad.classList.toggle("hidden", value !== "loading");
+  resultVideo.classList.toggle("hidden", value !== "ready");
+  downloadLink.classList.toggle("hidden", value !== "ready");
 }
 
-// ---------- Generate flow ----------
-
 generateBtn.addEventListener("click", async () => {
-  if (!state.file) return;
-  if (!appKeyEl.value.trim()) {
-    setStatus("Enter your studio access key first.", "error");
-    return;
-  }
-  if (!WORKER_URL) {
-    setStatus("Backend is not connected. Deploy the Cloudflare Worker and set PUBLIC_WORKER_URL.", "error");
-    return;
-  }
+  if (!state.file || state.busy) return;
 
   setBusy(true);
   showResultState("loading");
-  setStatus("Submitting job to the GPU pool. This may take a minute or two.");
+  setStatus("Connecting to the shared GPU. The queue may take a while.");
 
-  // Rotate friendly loading messages on a timer. We don't get real-time
-  // progress from the upstream Space in this design, so this is mostly a
-  // "we're still alive" signal for the user. Two minutes of "Loading..."
-  // feels broken; rotating text feels intentional.
   const stopMessages = startLoadingMessages();
 
   try {
-    // Build the multipart payload. We send the raw file plus JSON params as
-    // a single string field. The Worker parses both.
-    const form = new FormData();
-    form.append("image", state.file);
-    form.append(
-      "params",
-      JSON.stringify({
-        prompt: promptEl.value.trim(),
-        duration_seconds: parseFloat(durationEl.value),
-        steps: parseInt(stepsEl.value, 10),
-      }),
-    );
+    const { app, handleFile } = await getGradioApp();
+    const result = await app.predict("/generate_video", [
+      handleFile(state.file),
+      null,
+      promptEl.value.trim(),
+      clampInt(Number(stepsEl.value), 1, 12),
+      DEFAULT_NEGATIVE_PROMPT,
+      clampFloat(Number(durationEl.value), 0.5, 4.5),
+      1,
+      1,
+      42,
+      true,
+      6,
+      "UniPCMultistep",
+      3.0,
+      16,
+      false,
+      true,
+    ]);
 
-    // Open the streaming connection. The Worker uploads + submits, then pipes
-    // the upstream Gradio SSE through to us. We consume events as they arrive.
-    const res = await fetch(`${WORKER_URL}/generate`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${appKeyEl.value.trim()}` },
-      body: form,
-    });
-    if (!res.ok || !res.body) {
-      throw new Error(await readErrorMessage(res));
+    const videoUrl = extractVideoUrl(result.data?.[0]);
+    if (!videoUrl) {
+      throw new Error("The Space finished but returned no playable video.");
     }
 
-    const video_url = await consumeSseUntilComplete(res.body);
-
-    // Success.
-    resultVideo.src = video_url;
-    downloadLink.href = video_url;
+    resultVideo.src = videoUrl;
+    downloadLink.href = videoUrl;
     downloadLink.setAttribute("download", `nifty-vid-${Date.now()}.mp4`);
     showResultState("ready");
-    setStatus("Done. Saved a thumb in history below.", "success");
-    addToHistory(video_url);
-  } catch (err) {
-    // Surface the upstream message verbatim, for a single-purpose tool, the
-    // actual failure ("queue full", "Space sleeping", "image too large") is
-    // far more useful than a generic "something went wrong".
-    const msg = err instanceof Error ? err.message : String(err);
-    setStatus(`Failed: ${msg}. You can try again, long generations sometimes time out.`, "error");
+    setStatus("Done. Your video is ready.", "success");
+    addToHistory(videoUrl);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    setStatus(`Generation failed: ${message}`, "error");
     showResultState("empty");
   } finally {
     stopMessages();
@@ -252,189 +229,75 @@ generateBtn.addEventListener("click", async () => {
   }
 });
 
-/**
- * Rotate the loading message every few seconds so the UI doesn't look frozen.
- * Returns a stop() function that cancels the rotation, used in the finally
- * block above to clean up no matter what.
- */
 function startLoadingMessages(): () => void {
   const messages = [
-    "Uploading image...",
-    "Waiting in the GPU queue...",
-    "Warming up Wan 2.2 weights...",
-    "Diffusing frames...",
-    "Stitching the video together...",
-    "Almost there. First runs can take a minute or two...",
+    "Uploading image to Hugging Face...",
+    "Waiting for a free GPU slot...",
+    "Loading Wan 2.2...",
+    "Generating video frames...",
+    "Encoding the MP4...",
+    "The shared GPU can take a few minutes...",
   ];
-  let i = 0;
+  let index = 0;
   loadingMsg.textContent = messages[0]!;
-  const handle = window.setInterval(() => {
-    i = Math.min(i + 1, messages.length - 1);
-    loadingMsg.textContent = messages[i]!;
+  const timer = window.setInterval(() => {
+    index = Math.min(index + 1, messages.length - 1);
+    loadingMsg.textContent = messages[index]!;
   }, 8000);
-  return () => window.clearInterval(handle);
+  return () => window.clearInterval(timer);
 }
 
-/**
- * Read the upstream Gradio SSE stream and return the video URL when the job
- * finishes. Gradio v4 emits events shaped like:
- *
- *   event: generating
- *   data: ...
- *
- *   event: complete
- *   data: [{path, url, ...}, ..., seed]
- *
- *   event: error
- *   data: "...message..."
- *
- * Events are blank-line delimited. We buffer raw bytes until we have a full
- * event, parse it, and act. Heartbeats and generating events update the
- * loading message but don't resolve.
- */
-async function consumeSseUntilComplete(stream: ReadableStream<Uint8Array>): Promise<string> {
-  const reader = stream.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-
-    // SSE event boundary is a blank line. Pull off completed events, keep the
-    // trailing partial chunk in the buffer for the next read.
-    const parts = buffer.split("\n\n");
-    buffer = parts.pop() ?? "";
-
-    for (const raw of parts) {
-      const evt = parseSseEvent(raw);
-      if (!evt) continue;
-
-      if (evt.name === "complete") {
-        // data is the function's return tuple: [video_file, file_again, seed].
-        // The first element is a Gradio FileData object containing `url`.
-        let payload: unknown;
-        try {
-          payload = JSON.parse(evt.data);
-        } catch {
-          throw new Error("Upstream returned malformed result payload.");
-        }
-        const first = Array.isArray(payload) ? payload[0] : null;
-        const url = extractVideoUrl(first);
-        if (!url) throw new Error("Job finished but no video URL was returned.");
-        return url;
-      }
-
-      if (evt.name === "error") {
-        // Errors come through as a JSON string in most cases.
-        let msg = evt.data;
-        try {
-          const parsed = JSON.parse(evt.data);
-          if (typeof parsed === "string") msg = parsed;
-        } catch {
-          /* leave msg as the raw data */
-        }
-        throw new Error(msg || "Upstream reported an error.");
-      }
-
-      // Anything else (generating, heartbeat, estimation) is just a sign of
-      // life. We don't act on it, the rotating loading message keeps the
-      // UI feeling alive.
-    }
-  }
-
-  // Stream closed without a "complete" event. This usually means the upstream
-  // hit its own queue/wall-clock limit or the connection dropped.
-  throw new Error("Connection closed before the video finished. Try again or shorten the duration.");
-}
-
-/** Parse a single SSE event chunk into { name, data }. */
-function parseSseEvent(raw: string): { name: string; data: string } | null {
-  let name = "message";
-  const dataLines: string[] = [];
-  for (const line of raw.split("\n")) {
-    if (line.startsWith("event:")) {
-      name = line.slice(6).trim();
-    } else if (line.startsWith("data:")) {
-      dataLines.push(line.slice(5).trim());
-    }
-  }
-  if (dataLines.length === 0) return null;
-  return { name, data: dataLines.join("\n") };
-}
-
-// Hardcoded because the browser doesn't know the Space URL and we'd rather
-// not round-trip just to fall back. If the upstream Space ever moves, this is
-// the one constant to update.
 const HF_SPACE_BASE = "https://cbensimon-wan2-2-fp8da-aoti-preview2.hf.space";
 
-/**
- * Get a playable absolute URL from whatever Gradio returned. v4 wraps files
- * in FileData objects with `url` and `path`; older code returns bare strings.
- * Belt-and-suspenders so a Gradio upgrade upstream doesn't silently break us.
- */
 function extractVideoUrl(fileData: unknown): string | null {
   if (!fileData) return null;
   if (typeof fileData === "string") {
-    return `${HF_SPACE_BASE}/gradio_api/file=${fileData}`;
+    return new URL(`/gradio_api/file=${fileData}`, HF_SPACE_BASE).toString();
   }
   if (typeof fileData === "object") {
-    const f = fileData as { url?: string; path?: string };
-    if (f.url) return new URL(f.url, HF_SPACE_BASE).toString();
-    if (f.path) return `${HF_SPACE_BASE}/gradio_api/file=${f.path}`;
+    const file = fileData as { url?: string; path?: string };
+    if (file.url) return new URL(file.url, HF_SPACE_BASE).toString();
+    if (file.path) {
+      return new URL(`/gradio_api/file=${file.path}`, HF_SPACE_BASE).toString();
+    }
   }
   return null;
 }
 
-/**
- * Read an error message from a Response. The Worker sends `{error: string}`
- * but if something deeper barfs (CORS, gateway, network), we'll just get text.
- * Either way, return something printable.
- */
-async function readErrorMessage(res: Response): Promise<string> {
-  try {
-    const body = await res.clone().json();
-    if (body && typeof body.error === "string") return body.error;
-  } catch {
-    /* fallthrough */
-  }
-  const text = await res.text().catch(() => "");
-  return text || `${res.status} ${res.statusText}`;
-}
-
-// ---------- History ----------
-
 function addToHistory(url: string) {
   historyWrap.classList.remove("hidden");
-  const li = document.createElement("li");
-  li.className =
+  const item = document.createElement("li");
+  item.className =
     "shrink-0 rounded-md border border-ink-700 overflow-hidden cursor-pointer hover:border-mint-dim transition";
-  const v = document.createElement("video");
-  v.src = url;
-  v.muted = true;
-  v.loop = true;
-  v.playsInline = true;
-  v.className = "w-32 h-20 object-cover";
-  // Show a frame on hover. Cheap UX win, no thumbnailing required.
-  li.addEventListener("mouseenter", () => v.play().catch(() => {}));
-  li.addEventListener("mouseleave", () => {
-    v.pause();
-    v.currentTime = 0;
+
+  const video = document.createElement("video");
+  video.src = url;
+  video.muted = true;
+  video.loop = true;
+  video.playsInline = true;
+  video.className = "w-32 h-20 object-cover";
+  item.addEventListener("mouseenter", () => video.play().catch(() => {}));
+  item.addEventListener("mouseleave", () => {
+    video.pause();
+    video.currentTime = 0;
   });
-  // Click to bring it back into the main result slot.
-  li.addEventListener("click", () => {
+  item.addEventListener("click", () => {
     resultVideo.src = url;
     downloadLink.href = url;
     showResultState("ready");
   });
-  li.appendChild(v);
-  historyList.prepend(li);
+  item.appendChild(video);
+  historyList.prepend(item);
 }
 
-// Initial UI state
+function clampInt(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, Math.round(value)));
+}
+
+function clampFloat(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
 showResultState("empty");
 refreshGenerateButton();
-if (!WORKER_URL) {
-  setStatus("Backend not connected yet. The page is online, but video generation needs the Cloudflare Worker URL.", "error");
-}
+setStatus("Add an image and prompt to begin.");
