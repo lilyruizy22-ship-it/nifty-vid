@@ -6,7 +6,7 @@
 
 **Animate a still image with Wan 2.2 in your browser. Free. Open source.**
 
-[Live demo](https://igorcsis.github.io/nifty-vid/) · [Portfolio](https://igorcsis.github.io/niftyai-portfolio/) · [Report an issue](https://github.com/IgorCSIS/nifty-vid/issues)
+[Live demo](https://lilyruizy22-ship-it.github.io/nifty-vid/) · [Original portfolio](https://igorcsis.github.io/niftyai-portfolio/) · [Report an issue](https://github.com/lilyruizy22-ship-it/nifty-vid/issues)
 
 ![Astro](https://img.shields.io/badge/Astro-4-FF5D01?logo=astro&logoColor=white)
 ![Tailwind](https://img.shields.io/badge/Tailwind-3-38BDF8?logo=tailwindcss&logoColor=white)
@@ -87,15 +87,41 @@ Open http://localhost:4321 and try a generation. The frontend reads `PUBLIC_WORK
 
 ## Deploy
 
-The static site auto-deploys to GitHub Pages on every push to `main` via [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml). The Worker is typechecked by [`.github/workflows/worker.yml`](.github/workflows/worker.yml) but deployed manually with Wrangler:
+### GitHub Pages
+
+1. Open this repository's **Settings → Pages**.
+2. Set **Build and deployment → Source** to **GitHub Actions**.
+3. The existing Pages workflow builds `web/` and publishes on each push to `main`.
+
+The site URL for this repository is `https://lilyruizy22-ship-it.github.io/nifty-vid/`.
+
+### Cloudflare Worker
+
+1. Create a Cloudflare account and enable the `workers.dev` subdomain.
+2. Create a Cloudflare API token with Workers edit permission, and copy your Cloudflare account ID.
+3. In GitHub, open **Settings → Secrets and variables → Actions → Secrets** and add:
+   - `CLOUDFLARE_API_TOKEN`
+   - `CLOUDFLARE_ACCOUNT_ID`
+4. Push a change under `worker/` or manually run the **Worker typecheck** workflow. If both secrets exist, its deploy job publishes the Worker.
+5. Copy the deployed URL (normally `https://nifty-vid.<your-subdomain>.workers.dev`) into **Settings → Secrets and variables → Actions → Variables** as `PUBLIC_WORKER_URL`.
+6. Re-run the **Deploy site to Pages** workflow so the frontend is built with the Worker URL.
+
+For a manual deploy, run:
 
 ```powershell
 cd worker
+pnpm install
 pnpm wrangler login
 pnpm wrangler deploy
 ```
 
-After the first Worker deploy, set the resulting URL as a `PUBLIC_WORKER_URL` repository variable under **Settings → Secrets and variables → Actions → Variables**. The next Pages build will wire the frontend to your production Worker.
+### Free inference
+
+The Worker currently calls the public Wan 2.2 Space configured in `worker/wrangler.toml`. The Space was showing **Running on ZeroGPU** when checked. Free shared capacity can queue, change, or become unavailable. Generation quotas are controlled by Hugging Face, not by this website.
+
+## Image handling
+
+The default backend sends each source image to a third-party shared Hugging Face Space for inference. Do not upload images of anyone who has not consented. Do not assume uploads are private or immediately deleted; review Hugging Face's and the Space operator's terms before sending sensitive material.
 
 ## Limitations
 
