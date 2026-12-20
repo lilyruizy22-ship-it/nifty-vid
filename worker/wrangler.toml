@@ -1,7 +1,7 @@
 # Wrangler config for the NiftyVid proxy Worker.
 #
-# `pnpm wrangler deploy` reads this file. The Worker holds no secrets in this
-# version (we hit a public HF Space, no API key), so the config is short.
+# `pnpm wrangler deploy` reads this file. Optional Hugging Face credentials
+# are stored separately as a Cloudflare Worker secret named HF_TOKEN.
 
 name = "nifty-vid"
 main = "src/index.ts"
